@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智能投流策略中心 - V11 (修复版)</title>
+    <!-- 使用国内 Staticfile CDN 加速 React 加载，解决打不开的问题 -->
+    <script src="https://cdn.staticfile.net/react/18.2.0/umd/react.development.js"></script>
+    <script src="https://cdn.staticfile.net/react-dom/18.2.0/umd/react-dom.development.js"></script>
+    <script src="https://cdn.staticfile.net/babel-standalone/7.22.17/babel.min.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; background-color: #F8FAFC; color: #334155; }
+        
+        /* 自定义滚动条 */
+        .custom-scrollbar::-webkit-scrollbar { width: 8px; height: 8px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f1f5f9; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        
+        /* 动画定义 */
+        .animate-fade-in { animation: fadeIn 0.3s ease-out; }
+        .animate-slide-in-right { animation: slideInRight 0.3s ease-out forwards; }
+        
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes slideInRight { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+        
+        /* 表单通用样式 */
+        .form-section { @apply bg-white p-5 rounded-lg border border-slate-200 mb-4 shadow-sm scroll-mt-4; }
+        .form-section-header { @apply flex justify-between items-center mb-4 cursor-pointer select-none; }
+        .form-section-title { @apply text-sm font-bold text-slate-800 border-l-4 border-indigo-600 pl-2; }
+        .form-row { @apply flex items-start gap-4 mb-4 last:mb-0; }
+        .form-label { @apply block text-xs font-medium text-slate-500 mb-1 min-w-[70px] pt-2 text-right; }
+        .form-content { @apply flex-1; }
+        
+        .radio-group { @apply flex gap-0 rounded border border-slate-200 overflow-hidden inline-flex bg-slate-50; }
+        .radio-btn { @apply px-3 py-1.5 text-xs text-slate-600 border-r border-slate-200 last:border-r-0 hover:bg-white transition-colors; }
+        .radio-btn.active { @apply bg-white text-indigo-600 font-bold shadow-sm; }
+        
+        .input-box { @apply w-full border border-slate-300 rounded px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all placeholder-slate-300; }
+        .tag-input { @apply border border-slate-300 rounded px-2 py-1.5 text-xs flex items-center gap-2 text-slate-700 bg-white; }
+        
+        .custom-checkbox { width: 14px; height: 14px; border-radius: 3px; border: 1px solid #CBD5E1; appearance: none; cursor: pointer; position: relative; background: white; }
+        .custom-checkbox:checked { background-color: #4F46E5; border-color: #4F46E5; }
+        .custom-checkbox:checked::after { content: '✓'; color: white; position: absolute; font-size: 10px; top: 50%; left: 50%; transform: translate(-50%, -50%); }
+        
+        /* 表格与冻结行样式 (修复版) */
+        .data-table { border-collapse: separate; border-spacing: 0; width: 100%; }
+        /* 单元格基础样式 */
+        .data-table th { @apply bg-slate-50 text-xs font-medium text-slate-500 uppercase tracking-wider px-4 border-b border-r border-slate-200 last:border-r-0 whitespace-nowrap h-10 box-border; }
+        .data-table td { @apply px-4 py-3 text-xs border-b border-r border-slate-100 last:border-r-0 whitespace-nowrap h-12 box-border bg-white; }
+        .data-table tr:hover td { @apply bg-indigo-50/30; }
+
+        /* 1. 表头固定 (第一行) */
+        .data-table thead th { position: sticky; top: 0; z-index: 30; }
+        
+        /* 2. 基准数据行固定 (第二行，紧贴表头) */
+        /* 注意：top值必须等于表头高度 (40px) */
+        .data-table .sticky-benchmark td { position: sticky; top: 40px; z-index: 25; background-color: #f8fafc; border-bottom: 2px solid #e2e8f0; font-weight: bold; color: #64748b; }
+
+        /* 3. 左侧列固定 (复选框列 & 名称列) */
+        .sticky-col-1 { position: sticky; left: 0; z-index: 20 !important; }
+        .sticky-col-2 { position: sticky; left: 42px; z-index: 20 !important; } /* 42px = w-10 (40px) + border approx */
+
+        /* 4. 交叉点层级处理 (左上角) - 必须最高 */
+        thead th.sticky-col-1, thead th.sticky-col-2 { z-index: 50 !important; }
+        .sticky-benchmark td.sticky-col-1, .sticky-benchmark td.sticky-col-2 { z-index: 45 !important; background-color: #f8fafc; }
+
+        /* 抽屉遮罩 */
+        .drawer-overlay { background-color: rgba(0,0,0,0.3); backdrop-filter: blur(2px); }
+        
+        /* 滑块样式 */
+        .slider-track { -webkit-appearance: none; width: 100%; height: 4px; border-radius: 2px; background: #e2e8f0; outline: none; }
+        .slider-track::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; border-radius: 50%; background: #4f46e5; cursor: pointer; border: 2px solid white; box-shadow: 0 1px 3px rgba(0,0,0,0.3); }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo, useRef } = React;
+
+        // --- Icons Component ---
+        const Icon = ({ d, size = 16, className = "" }) => (
+            <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d={d} /></svg>
+        );
+        const Icons = {
+            Users: <Icon d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M22 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75 M9 7a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" />,
+            FileText: <Icon d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z M14 2v6h6 M16 13H8 M16 17H8 M10 9H8" />,
+            Zap: <Icon d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />,
+            Settings: <Icon d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.47a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z M12 12m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0" />,
+            ArrowRight: <Icon d="M5 12h14 M12 5l7 7-7 7" />,
+            X: <Icon d="M18 6L6 18 M6 6l12 12" />,
+            Plus: <Icon d="M12 5v14 M5 12h14" />,
+            Upload: <Icon d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M17 8l-5-5-5 5 M12 3v12" />,
+            RefreshCw: <Icon d="M23 4v6h-6 M1 20v-6h6" />,
+            Filter: <Icon d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z" />,
+            ChevronDown: <Icon d="M6 9l6 6 6-6" />,
+            BarChart3: <Icon d="M12 20V10 M18 20V4 M6 20v-4" />,
+            CheckCircle2: <Icon d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z m9 12 2 2 4-4" />,
+            Sliders: <Icon d="M4 21v-7 M4 10V3 M12 21v-9 M12 8V3 M20 21v-5 M20 12V3 M1 14h6 M9 8h6 M17 16h6" />,
+            Columns: <Icon d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7m0-18H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7m0-18v18" />,
+            SortUp: <Icon d="M12 6l-4 4h8l-4-4z" size={10} />,
+            SortDown: <Icon d="M12 18l-4-4h8l-4 4z" size={10} />,
+            Trash2: <Icon d="M3 6h18 M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />,
+            Save: <Icon d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z M17 21v-8H7v8 M7 3v5h8" />
+        };
+
+        // --- Constants ---
+        const AD_TYPES = ["所有广告类型", "信息流", "搜索", "全站", "视频流"];
+        const GOALS = ["所有优化目标", "互点", "站点", "站外", "站互", "点击", "互动"];
+        const MEDIA_ACCOUNTS = ["所有媒体账户", "施耐德电气-伊阁", "施耐德电气-旗舰店", "施耐德-品牌号"];
+        
+        const TABLE_DATA = Array.from({ length: 30 }, (_, i) => {
+            const isGood = i < 8;
+            return {
+                id: i + 1,
+                name: isGood ? `美妆-Z世代-高潜转化包_${i+1}` : `泛人群-低效过滤包_${i+1}`,
+                mediaAccount: "施耐德电气-伊阁",
+                isGood,
+                score: isGood ? (90 + Math.random() * 8).toFixed(1) : (40 + Math.random() * 20).toFixed(1),
+                cost: (1000 + Math.random() * 500).toFixed(0),
+                roi: isGood ? (1.8 + Math.random()).toFixed(2) : (0.5 + Math.random() * 0.5).toFixed(2),
+                cpe: (1.5 + Math.random()).toFixed(2),
+                cpc: (0.8 + Math.random()).toFixed(2),
+                cpm: (15 + Math.random() * 5).toFixed(2),
+                ctr: (isGood ? 4 + Math.random() : 1 + Math.random()).toFixed(2) + '%',
+                cpuv: isGood ? (3 + Math.random()).toFixed(2) : "暂无回传"
+            };
+        });
+
+        const BENCHMARK_DATA = {
+            name: "大盘BM (行业基准)",
+            score: "-",
+            cost: "1200",
+            roi: "1.50",
+            cpe: "2.00",
+            cpc: "1.20",
+            cpm: "18.00",
+            ctr: "2.50%",
+            cpuv: "4.50"
+        };
+
+        const AVAILABLE_COLUMNS = [
+            { id: 'cost', name: '消费' },
+            { id: 'roi', name: 'ROI' },
+            { id: 'cpuv', name: 'CPUV' },
+            { id: 'cpe', name: 'CPE' },
+            { id: 'cpc', name: 'CPC' },
+            { id: 'cpm', name: 'CPM' },
+            { id: 'ctr', name: 'CTR' },
+            { id: 'cvr', name: 'CVR' },
+            { id: 'uv', name: 'UV价值' },
+        ];
+
+        const NOTE_DATA = Array.from({ length: 20 }, (_, i) => ({
+            id: i,
+            title: `沉浸式护肤 | 3分钟搞定早八妆容 ${i+1}`,
+            date: '2023-11-20',
+            cover: `https://picsum.photos/80?random=${i}`,
+            readRate: (10 + Math.random() * 20).toFixed(1) + '%',
+            interRate: (2 + Math.random() * 8).toFixed(1) + '%',
+            type: i % 2 === 0 ? '垂类' : '泛类',
+            direction: i % 3 === 0 ? '测评' : (i % 3 === 1 ? '教程' : 'Vlog')
+        }));
+
+        // --- Components ---
+
+        // 1. Column Config Modal
+        const ColumnConfigModal = ({ isOpen, onClose, currentColumns, onSave }) => {
+            const [selected, setSelected] = useState(currentColumns);
+            const [templates, setTemplates] = useState([{id:1, name:'默认模版', cols:['cost','roi','cpuv','cpe','cpc','cpm','ctr']}]);
+            const [editingName, setEditingName] = useState("");
+
+            useEffect(() => { if(isOpen) setSelected(currentColumns); }, [isOpen]);
+            if(!isOpen) return null;
+            
+            const toggleCol = (id) => selected.includes(id) ? setSelected(selected.filter(c => c!==id)) : setSelected([...selected, id]);
+            const saveTemplate = () => {
+                if(!editingName) return;
+                setTemplates([...templates, { id: Date.now(), name: editingName, cols: selected }]);
+                setEditingName("");
+            };
+
+            return (
+                <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm animate-fade-in">
+                    <div className="bg-white rounded-xl shadow-2xl w-[600px] overflow-hidden flex flex-col max-h-[80vh]">
+                        <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center">
+                            <h3 className="font-bold text-slate-800 flex items-center gap-2">{Icons.Columns} 自定义指标列</h3>
+                            <button onClick={onClose} className="text-slate-400 hover:text-slate-600">{Icons.X}</button>
+                        </div>
+                        <div className="p-6 flex-1 overflow-y-auto">
+                            <div className="mb-6">
+                                <label className="text-xs font-bold text-slate-500 mb-2 block uppercase">指标模版</label>
+                                <div className="flex gap-2 flex-wrap">
+                                    {templates.map(t => (
+                                        <button key={t.id} onClick={() => setSelected(t.cols)} className="px-3 py-1 bg-slate-50 border border-slate-200 rounded text-xs hover:border-indigo-500 hover:text-indigo-600 transition-colors flex items-center gap-2 group">
+                                            {t.name}
+                                            {t.id !== 1 && <span onClick={(e)=>{e.stopPropagation(); setTemplates(templates.filter(x=>x.id!==t.id))}} className="text-slate-300 hover:text-red-500">{Icons.Trash2}</span>}
+                                        </button>
+                                    ))}
+                                </div>
+                                <div className="flex gap-2 mt-2">
+                                    <input value={editingName} onChange={e=>setEditingName(e.target.value)} placeholder="新模版名称" className="border border-slate-300 rounded px-2 py-1 text-xs w-40 outline-none focus:border-indigo-500" />
+                                    <button onClick={saveTemplate} disabled={!editingName} className="text-xs bg-indigo-50 text-indigo-600 px-3 py-1 rounded disabled:opacity-50 hover:bg-indigo-100">保存</button>
+                                </div>
+                            </div>
+                            <div>
+                                <label className="text-xs font-bold text-slate-500 mb-3 block uppercase">可用指标 (已选 {selected.length})</label>
+                                <div className="grid grid-cols-3 gap-3">
+                                    {AVAILABLE_COLUMNS.map(col => (
+                                        <label key={col.id} className={`flex items-center gap-2 p-2 rounded border cursor-pointer transition-all ${selected.includes(col.id) ? 'bg-indigo-50 border-indigo-200 text-indigo-700' : 'bg-white border-slate-200 hover:border-slate-300'}`}>
+                                            <input type="checkbox" checked={selected.includes(col.id)} onChange={() => toggleCol(col.id)} className="custom-checkbox" />
+                                            <span className="text-xs font-medium">{col.name}</span>
+                                        </label>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+                        <div className="px-6 py-4 border-t border-slate-100 bg-slate-50 flex justify-end gap-3">
+                            <button onClick={onClose} className="px-4 py-2 border rounded text-sm text-slate-600 bg-white hover:bg-slate-50">取消</button>
+                            <button onClick={() => {onSave(selected); onClose();}} className="px-4 py-2 bg-indigo-600 text-white rounded text-sm shadow hover:bg-indigo-700">应用指标</button>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        // 2. Algorithm Modal
+        const AlgorithmModal = ({ isOpen, onClose, onSave }) => {
+            if(!isOpen) return null;
+            const [mode, setMode] = useState('simple'); 
+            const [grades, setGrades] = useState({ roi: 'high', cpuv: 'medium', cpe: 'low', cpm: 'low', cpc: 'medium' });
+            const [weights, setWeights] = useState({ roi: 40, cpuv: 20, cpe: 10, cpm: 10, cpc: 20 });
+
+            const GradeButton = ({ metric, val, label }) => (
+                <button onClick={() => setGrades({...grades, [metric]: val})} className={`flex-1 py-1.5 text-xs border rounded transition-all ${grades[metric] === val ? 'bg-indigo-50 border-indigo-500 text-indigo-700 font-bold' : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50'}`}>{label}</button>
+            );
+
+            return (
+                <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm animate-fade-in">
+                    <div className="bg-white rounded-xl shadow-2xl w-[550px] overflow-hidden flex flex-col">
+                        <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
+                            <h3 className="font-bold text-slate-800 flex items-center gap-2">{Icons.Sliders} 算法偏好配置</h3>
+                            <div className="flex bg-slate-200 rounded p-0.5 text-xs">
+                                <button onClick={()=>setMode('simple')} className={`px-3 py-1 rounded ${mode==='simple'?'bg-white shadow-sm text-indigo-600 font-bold':'text-slate-500'}`}>指标分级</button>
+                                <button onClick={()=>setMode('advanced')} className={`px-3 py-1 rounded ${mode==='advanced'?'bg-white shadow-sm text-indigo-600 font-bold':'text-slate-500'}`}>高级权重</button>
+                            </div>
+                        </div>
+                        <div className="p-6 space-y-6">
+                            {mode === 'simple' ? (
+                                <div className="space-y-4">
+                                    <div className="bg-blue-50 p-3 rounded text-xs text-blue-700 mb-4">设置指标优先级，系统将根据优先级自动分配权重并进行筛选。</div>
+                                    {['roi', 'cpuv', 'cpe', 'cpm', 'cpc'].map(m => (
+                                        <div key={m} className="flex items-center gap-4"><span className="text-sm font-bold text-slate-700 w-16 uppercase">{m}</span><div className="flex gap-2 flex-1"><GradeButton metric={m} val="high" label="高关注" /><GradeButton metric={m} val="medium" label="中等" /><GradeButton metric={m} val="low" label="低关注" /></div></div>
+                                    ))}
+                                </div>
+                            ) : (
+                                <div className="space-y-4">
+                                    <div className="bg-orange-50 p-3 rounded text-xs text-orange-700 mb-4">高级模式允许您手动定义各指标的权重占比，总和需为 100%。</div>
+                                    {Object.keys(weights).map(k => (
+                                        <div key={k} className="flex items-center gap-3"><span className="text-sm font-bold text-slate-700 w-16 uppercase">{k}</span><input type="range" min="0" max="100" value={weights[k]} onChange={(e) => setWeights({...weights, [k]: parseInt(e.target.value)})} className="flex-1 slider-track" /><span className="text-sm font-mono w-10 text-right">{weights[k]}%</span></div>
+                                    ))}
+                                    <div className="text-right text-xs font-bold pt-2">总权重: <span className={`${Object.values(weights).reduce((a,b)=>a+b,0) === 100 ? 'text-green-600':'text-red-500'}`}>{Object.values(weights).reduce((a,b)=>a+b,0)}%</span></div>
+                                </div>
+                            )}
+                        </div>
+                        <div className="px-6 py-4 border-t border-slate-100 bg-slate-50 flex justify-end gap-3">
+                            <button onClick={onClose} className="px-4 py-2 border rounded text-sm text-slate-600 bg-white hover:bg-slate-50">取消</button>
+                            <button onClick={() => {onSave(); onClose();}} className="px-4 py-2 bg-indigo-600 text-white rounded text-sm shadow hover:bg-indigo-700">保存配置</button>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        // 3. Batch Note ID Modal
+        const BatchNoteModal = ({ isOpen, onClose }) => {
+            if(!isOpen) return null;
+            return (
+                <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 backdrop-blur-sm animate-fade-in">
+                     <div className="bg-white rounded-lg w-[600px] p-6 shadow-xl">
+                        <h3 className="font-bold text-lg mb-4 text-slate-800">批量添加笔记ID</h3>
+                        <div className="bg-blue-50 text-blue-700 text-xs p-3 rounded mb-4">支持Excel列复制粘贴。每行一个笔记ID，一次最多支持100条。</div>
+                        <div className="flex gap-4 h-64">
+                            <div className="flex-1 flex flex-col"><label className="text-xs font-bold text-slate-500 mb-1">输入区域</label><textarea className="w-full h-full border border-slate-300 p-3 text-sm rounded outline-none focus:border-indigo-500 resize-none" placeholder="64a...&#10;64b..."></textarea></div>
+                            <div className="w-px bg-slate-200"></div>
+                            <div className="flex-1 flex flex-col"><div className="flex justify-between items-center mb-1"><label className="text-xs font-bold text-slate-500">已解析 (0)</label><button className="text-xs text-slate-400 hover:text-red-500">清空</button></div><div className="flex-1 border border-slate-100 bg-slate-50 rounded flex items-center justify-center text-slate-400 text-xs">暂无数据，请先在左侧输入</div></div>
+                        </div>
+                        <div className="flex justify-end gap-3 mt-6">
+                            <button onClick={onClose} className="px-4 py-2 border rounded text-sm text-slate-600 hover:bg-slate-50">取消</button>
+                            <button onClick={onClose} className="px-4 py-2 bg-indigo-600 text-white rounded text-sm hover:bg-indigo-700">确认添加</button>
+                        </div>
+                    </div>
+                </div>
+            )
+        }
+
+        // 4. Add Note Drawer (Updated with List View & Sort)
+        const AddNoteDrawer = ({ isOpen, onClose }) => {
+            const [sortConfig, setSortConfig] = useState({ key: null, direction: 'default' });
+            
+            if(!isOpen) return null;
+
+            const handleSort = (key) => {
+                let direction = 'desc';
+                if (sortConfig.key === key && sortConfig.direction === 'desc') direction = 'asc';
+                else if (sortConfig.key === key && sortConfig.direction === 'asc') direction = 'default';
+                setSortConfig({ key: direction === 'default' ? null : key, direction });
+            };
+
+            const sortedNotes = [...NOTE_DATA].sort((a, b) => {
+                if (!sortConfig.key) return 0;
+                const valA = parseFloat(a[sortConfig.key]);
+                const valB = parseFloat(b[sortConfig.key]);
+                return sortConfig.direction === 'asc' ? valA - valB : valB - valA;
+            });
+
+            const SortIcon = ({ colKey }) => (
+                <span className="inline-flex flex-col ml-1 text-[8px] leading-none text-slate-300">
+                    <span className={sortConfig.key === colKey && sortConfig.direction === 'asc' ? 'text-indigo-600' : ''}>▲</span>
+                    <span className={sortConfig.key === colKey && sortConfig.direction === 'desc' ? 'text-indigo-600' : ''}>▼</span>
+                </span>
+            );
+
+            return (
+                <div className="fixed inset-0 z-[60] drawer-overlay flex justify-end animate-fade-in">
+                    <div className="w-2/3 h-full bg-white shadow-2xl animate-slide-in-right flex flex-col">
+                        <div className="px-6 py-4 border-b border-slate-200 flex justify-between items-center bg-white shrink-0">
+                            <h2 className="text-lg font-bold text-slate-800">选择测试笔记</h2>
+                            <button onClick={onClose} className="p-2 hover:bg-slate-100 rounded-full">{Icons.X}</button>
+                        </div>
+                        
+                        {/* Top Filter Bar (Visual Ref from Image 11 but simplified logic) */}
+                        <div className="p-6 border-b border-slate-100 bg-slate-50/50">
+                            <div className="flex gap-4 items-end">
+                                <div className="flex-1 grid grid-cols-3 gap-4">
+                                    <div><label className="text-xs text-slate-500 mb-1 block">笔记ID/标题</label><input type="text" className="input-box" placeholder="请输入关键词" /></div>
+                                    <div><label className="text-xs text-slate-500 mb-1 block">作者昵称</label><input type="text" className="input-box" placeholder="请输入" /></div>
+                                    <div><label className="text-xs text-slate-500 mb-1 block">发布时间</label><select className="input-box"><option>近30天</option><option>近90天</option></select></div>
+                                </div>
+                                <div className="flex gap-2">
+                                    <button className="px-4 py-2 bg-white border border-slate-200 text-slate-600 rounded text-sm hover:bg-slate-50">重置</button>
+                                    <button className="px-4 py-2 bg-indigo-600 text-white rounded text-sm shadow hover:bg-indigo-700">查询</button>
+                                </div>
+                            </div>
+                            <div className="mt-4 flex justify-between items-center">
+                                <div className="text-xs text-slate-500">已加载 <span className="font-bold text-slate-800">{NOTE_DATA.length}</span> 篇笔记，已选 <span className="font-bold text-indigo-600">0</span> 篇</div>
+                                <button className="flex items-center gap-1 px-3 py-1.5 bg-orange-50 text-orange-600 text-xs font-bold rounded border border-orange-200 hover:bg-orange-100 transition-colors">
+                                    {Icons.Zap} 一键过滤低效笔记
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* List View */}
+                        <div className="flex-1 overflow-y-auto p-6 bg-white custom-scrollbar">
+                            <div className="border border-slate-200 rounded-lg overflow-hidden">
+                                <table className="w-full text-left">
+                                    <thead className="bg-slate-50 text-xs text-slate-500 font-medium border-b border-slate-200">
+                                        <tr>
+                                            <th className="p-3 w-10 text-center"><input type="checkbox" className="custom-checkbox" /></th>
+                                            <th className="p-3">笔记信息</th>
+                                            <th className="p-3 w-24 cursor-pointer hover:bg-slate-100 text-right" onClick={() => handleSort('readRate')}>阅读率 <SortIcon colKey="readRate" /></th>
+                                            <th className="p-3 w-24 cursor-pointer hover:bg-slate-100 text-right" onClick={() => handleSort('interRate')}>互动率 <SortIcon colKey="interRate" /></th>
+                                            <th className="p-3 w-20 text-center">类型</th>
+                                            <th className="p-3 w-24 text-center">内容方向</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                        {sortedNotes.map((note, i) => (
+                                            <tr key={note.id} className="hover:bg-slate-50 group transition-colors">
+                                                <td className="p-3 text-center align-middle"><input type="checkbox" className="custom-checkbox" /></td>
+                                                <td className="p-3 align-middle">
+                                                    <div className="flex gap-3 items-center">
+                                                        <div className="w-10 h-10 bg-slate-200 rounded bg-cover bg-center flex-shrink-0 shadow-sm" style={{backgroundImage: `url(${note.cover})`}}></div>
+                                                        <div className="min-w-0">
+                                                            <div className="text-sm font-medium text-slate-800 truncate max-w-[240px]" title={note.title}>{note.title}</div>
+                                                            <div className="text-xs text-slate-400">{note.date}</div>
+                                                        </div>
+                                                    </div>
+                                                </td>
+                                                <td className="p-3 text-xs font-mono text-slate-600 align-middle text-right">{note.readRate}</td>
+                                                <td className="p-3 text-xs font-mono text-slate-600 align-middle text-right">{note.interRate}</td>
+                                                <td className="p-3 text-xs text-slate-600 align-middle text-center"><span className="bg-slate-100 px-2 py-0.5 rounded text-slate-500 border border-slate-200">{note.type}</span></td>
+                                                <td className="p-3 text-xs text-slate-600 align-middle text-center"><span className="bg-blue-50 text-blue-600 px-2 py-0.5 rounded border border-blue-100">{note.direction}</span></td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                        
+                        <div className="px-6 py-4 border-t border-slate-200 flex justify-end gap-3 bg-white">
+                            <button onClick={onClose} className="px-6 py-2 border rounded text-sm text-slate-600 hover:bg-slate-50">取消</button>
+                            <button onClick={onClose} className="px-6 py-2 bg-indigo-600 text-white rounded text-sm font-bold shadow-lg hover:bg-indigo-700">确认选择</button>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        // 5. Ad Config Drawer (Restored Content V9/V11)
+        const AdConfigDrawer = ({ isOpen, onClose, onFinish }) => {
+            const [selectedTypes, setSelectedTypes] = useState(['info_feed']);
+            const toggleType = (t) => selectedTypes.includes(t) ? setSelectedTypes(selectedTypes.filter(x=>x!==t)) : setSelectedTypes([...selectedTypes, t]);
+
+            if(!isOpen) return null;
+            return (
+                <div className="fixed inset-0 z-[60] drawer-overlay flex justify-end animate-fade-in">
+                     <div className="w-2/3 h-full bg-white shadow-2xl animate-slide-in-right flex flex-col bg-slate-50">
+                        <div className="px-6 py-4 border-b border-slate-200 flex justify-between items-center bg-white shrink-0 shadow-sm z-20">
+                            <div>
+                                <h2 className="text-lg font-bold text-slate-800">广告基本信息配置</h2>
+                                <p className="text-xs text-slate-400 mt-0.5">配置完成后可保存为模版方便下次调用</p>
+                            </div>
+                            <div className="flex gap-2">
+                                <button className="flex items-center gap-1 px-3 py-1.5 border border-slate-300 rounded text-xs text-slate-600 hover:text-indigo-600 hover:border-indigo-600 bg-white transition-colors">{Icons.Save} 存为模版</button>
+                                <button onClick={onClose} className="p-2 hover:bg-slate-100 rounded-full">{Icons.X}</button>
+                            </div>
+                        </div>
+
+                        <div className="flex-1 overflow-y-auto p-6 pb-24 custom-scrollbar">
+                            {/* Marketing Goal */}
+                            <div className="form-section">
+                                <div className="form-section-header"><h3 className="form-section-title">营销诉求</h3></div>
+                                <div className="flex gap-2">
+                                    {['产品种草', '应用下载', '应用唤起', '种草直达', '客资收集', '小程序推广'].map((m, idx) => (
+                                        <button key={m} className={`px-4 py-2 text-sm rounded border transition-all ${idx === 0 ? 'bg-indigo-600 text-white border-indigo-600 font-bold' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}>{m}</button>
+                                    ))}
+                                </div>
+                            </div>
+                            {/* Creation Rules */}
+                            <div className="form-section">
+                                <div className="form-section-header"><h3 className="form-section-title">创建规则</h3></div>
+                                <div className="form-row"><label className="form-label">计划分配</label><div className="form-content"><div className="radio-group"><button className="radio-btn active">每个单元一个计划</button><button className="radio-btn">共享计划</button></div></div></div>
+                            </div>
+                            {/* Plan Info */}
+                            <div className="form-section">
+                                <div className="form-section-header"><h3 className="form-section-title">计划基本信息</h3></div>
+                                <div className="form-row"><label className="form-label">广告类型</label><div className="form-content"><div className="flex gap-4">{[{k:'all_site',n:'全站智投'}, {k:'search',n:'搜索推广'}, {k:'info_feed',n:'信息流推广'}, {k:'video',n:'视频流推广'}].map(type => (<label key={type.k} className="flex items-center gap-2 cursor-pointer select-none"><input type="checkbox" className="custom-checkbox" checked={selectedTypes.includes(type.k)} onChange={()=>toggleType(type.k)} /><span className="text-sm text-slate-700">{type.n}</span></label>))}</div></div></div>
+                                <div className="form-row"><label className="form-label">计划名称</label><div className="form-content"><div className="tag-input w-2/3"><span>&lt;日期&gt;_&lt;定向包名&gt;_&lt;序号&gt;</span></div></div></div>
+                            </div>
+                            {/* Product & Goal */}
+                            <div className="form-section">
+                                <div className="form-section-header"><h3 className="form-section-title">推广产品与目标</h3></div>
+                                <div className="form-row"><label className="form-label">标的类型</label><div className="form-content"><button className="px-3 py-1 bg-indigo-50 text-indigo-600 border border-indigo-200 rounded text-xs cursor-default">笔记</button></div></div>
+                            </div>
+                             {/* Schedule & Budget */}
+                             <div className="form-section">
+                                <div className="form-section-header"><h3 className="form-section-title">排期与预算</h3></div>
+                                <div className="flex gap-8">
+                                    <div className="form-row flex-1"><label className="form-label">投放日期</label><div className="form-content"><div className="radio-group"><button className="radio-btn active">长期投放</button><button className="radio-btn">自定义</button></div></div></div>
+                                    <div className="form-row flex-1"><label className="form-label">日预算</label><div className="form-content"><input type="number" className="input-box w-32" defaultValue="500" /> <span className="text-xs text-slate-500 ml-2">元</span></div></div>
+                                </div>
+                            </div>
+                            {/* Placeholder for others */}
+                            <div className="text-center py-4 text-slate-400 text-sm border-t border-dashed border-slate-300">... 单元信息、关键词包、出价、创意信息 配置区域 ...</div>
+                        </div>
+
+                        <div className="px-6 py-4 border-t border-slate-200 flex justify-end gap-3 bg-white z-20">
+                            <button onClick={onClose} className="px-6 py-2 border rounded text-sm text-slate-600 hover:bg-slate-50">取消</button>
+                            <button onClick={() => {onFinish(); onClose();}} className="px-6 py-2 bg-indigo-600 text-white rounded text-sm font-bold shadow-lg hover:bg-indigo-700 flex items-center gap-2">生成并预览计划 {Icons.ArrowRight}</button>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        // --- Main App ---
+        const App = () => {
+            const [filterMediaType, setFilterMediaType] = useState("所有媒体账户");
+            const [filterAdType, setFilterAdType] = useState("所有广告类型");
+            const [filterGoal, setFilterGoal] = useState("所有优化目标");
+            const [columns, setColumns] = useState(['cost', 'roi', 'cpuv', 'cpe', 'cpc', 'cpm', 'ctr']); 
+            
+            const [showAlgoModal, setShowAlgoModal] = useState(false);
+            const [showColModal, setShowColModal] = useState(false);
+            const [showAddNote, setShowAddNote] = useState(false);
+            const [showBatchModal, setShowBatchModal] = useState(false);
+            const [showAdConfig, setShowAdConfig] = useState(false);
+            const [showPreview, setShowPreview] = useState(false);
+            const [isSidePanelOpen, setIsSidePanelOpen] = useState(false);
+            const [selectedRows, setSelectedRows] = useState([]);
+
+            const toggleRow = (id) => selectedRows.includes(id) ? setSelectedRows(selectedRows.filter(r => r!==id)) : setSelectedRows([...selectedRows, id]);
+            const toggleAll = () => selectedRows.length === TABLE_DATA.length ? setSelectedRows([]) : setSelectedRows(TABLE_DATA.map(r=>r.id));
+
+            return (
+                <div className="min-h-screen flex flex-col pb-20 overflow-x-hidden">
+                    {/* Header */}
+                    <header className="bg-white border-b border-slate-200 sticky top-0 z-50 shadow-sm shrink-0">
+                        <div className="max-w-[1920px] mx-auto px-6 h-16 flex items-center justify-between">
+                            <div className="flex items-center gap-3"><div className="w-8 h-8 bg-gradient-to-br from-indigo-600 to-purple-600 rounded-lg flex items-center justify-center text-white shadow-md">{Icons.Zap}</div><h1 className="font-bold text-slate-800 text-lg tracking-tight">智能投流策略中心</h1></div>
+                            <div className="flex items-center gap-4 text-sm text-slate-500"><span>当前账户: <b className="text-slate-800">施耐德电气 (总览)</b></span></div>
+                        </div>
+                    </header>
+
+                    <main className="flex-1 w-full max-w-[1920px] mx-auto p-6 relative flex flex-col">
+                        {/* Top Filter */}
+                        <div className="bg-white p-5 rounded-xl shadow-sm border border-slate-200 mb-6 relative flex flex-wrap items-end gap-6 shrink-0">
+                            <div className="flex flex-col gap-1.5"><label className="text-xs font-bold text-slate-500 uppercase">媒体账户</label><select className="input-box w-48"><option>所有媒体账户</option></select></div>
+                            <div className="w-px h-10 bg-slate-100 mx-2"></div>
+                            <div className="flex flex-col gap-1.5"><label className="text-xs font-bold text-slate-400 uppercase">广告类型</label><select className="input-box w-36"><option>所有广告类型</option></select></div>
+                            <div className="flex flex-col gap-1.5"><label className="text-xs font-bold text-slate-400 uppercase">优化目标</label><select className="input-box w-36"><option>所有优化目标</option></select></div>
+                            <div className="ml-auto"><button onClick={() => setIsSidePanelOpen(!isSidePanelOpen)} className={`flex items-center gap-2 px-6 py-3 rounded-lg font-bold shadow-lg transition-all transform ${isSidePanelOpen ? 'bg-indigo-700 text-white' : 'bg-indigo-600 text-white hover:scale-105'}`}>{isSidePanelOpen ? '关闭配置' : '配置计划'} {Icons.ArrowRight}</button></div>
+                        </div>
+
+                        {/* Main Layout */}
+                        <div className="flex gap-6 items-start h-[calc(100vh-240px)] min-h-[500px]">
+                            {/* Left Table Area */}
+                            <div className={`bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden flex flex-col h-full transition-all duration-300 ease-in-out ${isSidePanelOpen ? 'w-[calc(100%-324px)]' : 'w-full'}`}>
+                                <div className="p-4 border-b border-slate-200 flex justify-between items-center bg-white sticky left-0 shrink-0">
+                                    <div className="flex items-center gap-4"><h2 className="text-base font-bold text-slate-800 flex items-center gap-2">{Icons.Users} 定向推荐列表</h2>{selectedRows.length > 0 && <span className="text-xs px-2 py-1 bg-indigo-50 text-indigo-600 rounded font-medium">已选 {selectedRows.length}</span>}</div>
+                                    <div className="flex gap-2"><button onClick={() => setShowAlgoModal(true)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-600 bg-slate-50 border border-slate-200 rounded hover:text-indigo-600">{Icons.Sliders} 算法配置</button><button onClick={() => setShowColModal(true)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-600 bg-white border border-slate-200 rounded hover:text-indigo-600">{Icons.Columns} 自定义指标</button></div>
+                                </div>
+                                
+                                {/* Scrollable Table with Sticky Headers & Rows */}
+                                <div className="flex-1 overflow-auto custom-scrollbar relative bg-white">
+                                    <table className="w-full data-table">
+                                        <thead className="sticky-header">
+                                            <tr>
+                                                <th className="w-10 text-center bg-slate-50 sticky-col-1 border-r border-slate-200 shadow-[1px_0_0_rgba(0,0,0,0.05)]"><input type="checkbox" className="custom-checkbox" onChange={toggleAll} checked={selectedRows.length === TABLE_DATA.length} /></th>
+                                                <th className="text-left min-w-[200px] bg-slate-50 sticky-col-2 border-r border-slate-200 shadow-[1px_0_0_rgba(0,0,0,0.05)]">定向包名称</th>
+                                                <th className="text-left w-24 bg-slate-50"><div className="flex items-center justify-between cursor-pointer hover:text-indigo-600">综合得分 <span className="text-slate-300">{Icons.SortDown}</span></div></th>
+                                                {columns.map(colId => <th key={colId} className="text-right min-w-[80px] bg-slate-50">{AVAILABLE_COLUMNS.find(c=>c.id===colId)?.name}</th>)}
+                                                <th className="text-left bg-slate-50">推荐理由</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {/* Sticky Benchmark Row (Row 2) */}
+                                            <tr className="sticky-benchmark sticky-row-2 shadow-sm">
+                                                <td className="text-center sticky-col-1 border-r border-slate-200 shadow-[1px_0_0_rgba(0,0,0,0.05)]">{Icons.BarChart3}</td>
+                                                <td className="sticky-col-2 border-r border-slate-200 font-bold text-xs shadow-[1px_0_0_rgba(0,0,0,0.05)]">{BENCHMARK_DATA.name}</td>
+                                                <td className="text-center">-</td>
+                                                {columns.map(colId => <td key={colId} className="text-right font-mono">{BENCHMARK_DATA[colId]}</td>)}
+                                                <td className="text-slate-400 italic text-[10px]">行业基准</td>
+                                            </tr>
+                                            {/* Data Rows */}
+                                            {TABLE_DATA.map(row => (
+                                                <tr key={row.id} className={`transition-colors group ${!row.isGood ? 'opacity-60 bg-slate-50 hover:opacity-100' : ''} ${selectedRows.includes(row.id) ? 'bg-indigo-50/40' : ''}`}>
+                                                    <td className="text-center sticky-col-1 bg-white group-hover:bg-indigo-50/30 border-r border-slate-100"><input type="checkbox" className="custom-checkbox" checked={selectedRows.includes(row.id)} onChange={() => toggleRow(row.id)} /></td>
+                                                    <td className="sticky-col-2 bg-white group-hover:bg-indigo-50/30 border-r border-slate-100"><div className="font-medium truncate max-w-[200px]">{row.name}</div></td>
+                                                    <td className="text-center"><span className={`px-2 py-0.5 rounded text-[10px] font-bold ${row.score >= 90 ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-400'}`}>{row.score}</span></td>
+                                                    {columns.map(colId => <td key={colId} className="text-right font-mono text-slate-600">{row[colId]}</td>)}
+                                                    <td><span className="text-slate-400 text-[10px]">--</span></td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            {/* Right Side Panel */}
+                            {isSidePanelOpen && (
+                                <div className="w-[300px] h-full shrink-0 flex flex-col gap-4 animate-slide-in-right">
+                                    <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm shrink-0">
+                                        <div className="flex justify-between items-center mb-3"><h3 className="font-bold text-slate-700 text-sm flex items-center gap-2"><span className="w-5 h-5 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center text-xs">1</span> 创意素材</h3></div>
+                                        <div className="bg-slate-50 rounded-lg p-4 text-center border border-dashed border-slate-300 hover:border-indigo-400 hover:bg-indigo-50 transition-all cursor-pointer group" onClick={() => setShowAddNote(true)}>
+                                            <div className="text-indigo-600 mb-2 group-hover:scale-110 transition-transform inline-block">{Icons.Plus}</div>
+                                            <div className="text-xs font-medium text-slate-600">添加测试笔记</div>
+                                        </div>
+                                    </div>
+                                    <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex-1 flex flex-col">
+                                        <div className="flex justify-between items-center mb-3"><h3 className="font-bold text-slate-700 text-sm flex items-center gap-2"><span className="w-5 h-5 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center text-xs">2</span> 广告配置</h3></div>
+                                        <button onClick={() => setShowAdConfig(true)} disabled={selectedRows.length === 0} className={`w-full py-3 rounded-lg text-sm font-medium border border-dashed transition-all flex items-center justify-center gap-2 ${selectedRows.length > 0 ? 'border-indigo-300 bg-indigo-50 text-indigo-700 hover:bg-indigo-100' : 'border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed'}`}>{Icons.Settings} 广告基本信息配置</button>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Inline Preview */}
+                        {showPreview && (
+                            <div className="mt-6 animate-fade-in border-t-2 border-indigo-100 pt-6 mb-20">
+                                <div className="flex justify-between items-center mb-4"><h2 className="text-lg font-bold text-slate-800 flex items-center gap-2"><span className="bg-indigo-100 text-indigo-700 p-1 rounded">{Icons.FileText}</span> 计划生成预览</h2><div className="flex gap-3"><button onClick={() => setShowPreview(false)} className="px-4 py-2 text-sm text-slate-500">收起预览</button><button className="px-6 py-2 bg-indigo-600 text-white rounded font-bold shadow">确认提交投放</button></div></div>
+                                <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+                                    <table className="w-full text-left text-sm">
+                                        <thead className="bg-slate-50 text-xs text-slate-500 uppercase">
+                                            <tr><th className="p-4 border-b">计划名称</th><th className="p-4 border-b">定向包</th><th className="p-4 border-b">创意笔记</th><th className="p-4 border-b">预算</th><th className="p-4 border-b">状态</th></tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-slate-100">
+                                            {[1,2,3].map(i => (<tr key={i} className="hover:bg-slate-50"><td className="p-4 font-medium text-slate-700">20231121_美妆高潜_{i}</td><td className="p-4 text-slate-600">美妆-Z世代-高潜转化包</td><td className="p-4 text-slate-600 flex items-center gap-2"><div className="w-6 h-6 bg-slate-200 rounded"></div> 沉浸式护肤...</td><td className="p-4 text-slate-600">500元/天</td><td className="p-4 text-orange-500 text-xs font-bold bg-orange-50 w-24 text-center rounded mx-4 my-2 block">待提交</td></tr>))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        )}
+                    </main>
+
+                    {/* Modals & Drawers */}
+                    <AlgorithmModal isOpen={showAlgoModal} onClose={() => setShowAlgoModal(false)} onSave={() => {}} />
+                    <ColumnConfigModal isOpen={showColModal} currentColumns={columns} onClose={() => setShowColModal(false)} onSave={setColumns} />
+                    <AddNoteDrawer isOpen={showAddNote} onClose={() => setShowAddNote(false)} />
+                    <BatchNoteModal isOpen={showBatchModal} onClose={() => setShowBatchModal(false)} />
+                    <AdConfigDrawer isOpen={showAdConfig} onClose={() => setShowAdConfig(false)} onFinish={() => setShowPreview(true)} />
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
